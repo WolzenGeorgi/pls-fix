@@ -1,7 +1,8 @@
+import CoreGraphics
 import Foundation
 
-enum JSONExporter {
-    static func export(
+public enum JSONExporter {
+    public static func export(
         annotations: [AnnotationItem],
         sourceApp: String,
         sourceTitle: String,

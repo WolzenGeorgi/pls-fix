@@ -1,4 +1,5 @@
 import SwiftUI
+import PlsFixCore
 
 struct AnnotationListView: View {
     @Bindable var store: AnnotationStore
@@ -78,7 +79,7 @@ struct AnnotationListView: View {
                         .foregroundStyle(.white)
                 }
 
-            Image(systemName: annotation.type == .pin ? "mappin" : "rectangle")
+            Image(systemName: annotationIcon(for: annotation.type))
                 .font(.caption)
                 .foregroundStyle(DesignTokens.textSecondary)
                 .frame(width: 14)
@@ -120,6 +121,15 @@ struct AnnotationListView: View {
         .onTapGesture(count: 2) {
             editingId = annotation.id
             editText = annotation.comment
+        }
+    }
+
+    private func annotationIcon(for type: AnnotationType) -> String {
+        switch type {
+        case .pin: "mappin"
+        case .rect: "rectangle"
+        case .arrow: "arrow.right"
+        case .freehand: "scribble"
         }
     }
 }

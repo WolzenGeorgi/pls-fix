@@ -3,6 +3,7 @@ import CoreGraphics
 import Foundation
 import ImageIO
 import UniformTypeIdentifiers
+import PlsFixCore
 
 enum ScreenshotExporter {
     static func saveClean(image: CGImage, to url: URL) throws {
@@ -96,6 +97,59 @@ enum ScreenshotExporter {
                 )
                 drawNumber(annotation.number, at: labelPoint, in: context)
             }
+
+        case .arrow:
+            let startPoint: CGPoint = annotation.position.toAbsolute(in: size)
+            let flippedStartY: CGFloat = CGFloat(height) - startPoint.y
+            if let endPos = annotation.endPosition {
+                let endPoint: CGPoint = endPos.toAbsolute(in: size)
+                let flippedEndY: CGFloat = CGFloat(height) - endPoint.y
+
+                context.setStrokeColor(color)
+                context.setLineWidth(2.0)
+                context.move(to: CGPoint(x: startPoint.x, y: flippedStartY))
+                context.addLine(to: CGPoint(x: endPoint.x, y: flippedEndY))
+                context.strokePath()
+
+                let angle: CGFloat = atan2(flippedEndY - flippedStartY, endPoint.x - startPoint.x)
+                let arrowLength: CGFloat = 12.0
+                let arrowAngle: CGFloat = CGFloat.pi / 6
+                let tip = CGPoint(x: endPoint.x, y: flippedEndY)
+                let left = CGPoint(
+                    x: tip.x - arrowLength * cos(angle - arrowAngle),
+                    y: tip.y - arrowLength * sin(angle - arrowAngle)
+                )
+                let right = CGPoint(
+                    x: tip.x - arrowLength * cos(angle + arrowAngle),
+                    y: tip.y - arrowLength * sin(angle + arrowAngle)
+                )
+                context.setFillColor(color)
+                context.move(to: tip)
+                context.addLine(to: left)
+                context.addLine(to: right)
+                context.closePath()
+                context.fillPath()
+            }
+            drawNumber(annotation.number, at: CGPoint(x: startPoint.x, y: flippedStartY), in: context)
+
+        case .freehand:
+            if let points = annotation.points, points.count >= 2 {
+                context.setStrokeColor(color)
+                context.setLineWidth(2.0)
+                context.setLineCap(.round)
+                context.setLineJoin(.round)
+
+                let firstAbs: CGPoint = points[0].toAbsolute(in: size)
+                context.move(to: CGPoint(x: firstAbs.x, y: CGFloat(height) - firstAbs.y))
+                for i in 1..<points.count {
+                    let p: CGPoint = points[i].toAbsolute(in: size)
+                    context.addLine(to: CGPoint(x: p.x, y: CGFloat(height) - p.y))
+                }
+                context.strokePath()
+
+                let labelAbs: CGPoint = annotation.position.toAbsolute(in: size)
+                drawNumber(annotation.number, at: CGPoint(x: labelAbs.x, y: CGFloat(height) - labelAbs.y), in: context)
+            }
         }
     }
 
@@ -125,16 +179,17 @@ enum ScreenshotExporter {
         context.restoreGState()
     }
 
+    private static let annotationColors: [CGColor] = [
+        CGColor(red: 1.0, green: 0.23, blue: 0.19, alpha: 1.0),
+        CGColor(red: 0.0, green: 0.48, blue: 1.0, alpha: 1.0),
+        CGColor(red: 1.0, green: 0.8, blue: 0.0, alpha: 1.0),
+        CGColor(red: 0.0, green: 0.8, blue: 0.4, alpha: 1.0),
+        CGColor(red: 0.6, green: 0.2, blue: 0.8, alpha: 1.0),
+        CGColor(red: 1.0, green: 0.6, blue: 0.0, alpha: 1.0),
+    ]
+
     private static func annotationCGColor(for number: Int) -> CGColor {
-        let colors: [CGColor] = [
-            CGColor(red: 1.0, green: 0.23, blue: 0.19, alpha: 1.0),
-            CGColor(red: 0.0, green: 0.48, blue: 1.0, alpha: 1.0),
-            CGColor(red: 1.0, green: 0.8, blue: 0.0, alpha: 1.0),
-            CGColor(red: 0.0, green: 0.8, blue: 0.4, alpha: 1.0),
-            CGColor(red: 0.6, green: 0.2, blue: 0.8, alpha: 1.0),
-            CGColor(red: 1.0, green: 0.6, blue: 0.0, alpha: 1.0),
-        ]
-        return colors[(number - 1) % colors.count]
+        annotationColors[(number - 1) % annotationColors.count]
     }
 }
 

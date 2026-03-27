@@ -1,7 +1,7 @@
 import ScreenCaptureKit
 
 enum SnapshotEngine {
-    static func captureSnapshot(of window: SCWindow) async throws -> CGImage {
+    @MainActor static func captureSnapshot(of window: SCWindow) async throws -> CGImage {
         let filter: SCContentFilter = SCContentFilter(desktopIndependentWindow: window)
 
         let config: SCStreamConfiguration = SCStreamConfiguration()

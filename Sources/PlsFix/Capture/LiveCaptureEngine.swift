@@ -7,6 +7,7 @@ import CoreImage
 final class LiveCaptureEngine: NSObject, @unchecked Sendable {
     var currentFrame: CGImage?
     var isCapturing: Bool = false
+    var referenceFrame: CGImage?
 
     private var stream: SCStream?
     private let ciContext: CIContext = CIContext()
@@ -32,6 +33,10 @@ final class LiveCaptureEngine: NSObject, @unchecked Sendable {
 
     func stopCapture() {
         stopCaptureSync()
+    }
+
+    func saveReferenceFrame() {
+        referenceFrame = currentFrame
     }
 
     private func stopCaptureSync() {

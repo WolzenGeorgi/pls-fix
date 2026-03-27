@@ -1,8 +1,15 @@
 import Foundation
 import ScreenCaptureKit
+import PlsFixCore
 
 @MainActor
 final class ExportService {
+    private static let timestampFormatter: DateFormatter = {
+        let f = DateFormatter()
+        f.dateFormat = "yyyyMMdd-HHmmss"
+        return f
+    }()
+
     func export(
         annotations: [AnnotationItem],
         captureImage: CGImage,
@@ -16,9 +23,7 @@ final class ExportService {
 
         try projectConnection.ensureDirectories()
 
-        let formatter = DateFormatter()
-        formatter.dateFormat = "yyyyMMdd-HHmmss"
-        let timestamp: String = formatter.string(from: Date())
+        let timestamp: String = Self.timestampFormatter.string(from: Date())
 
         let screenshotFilename: String = "screenshot-\(timestamp).png"
         let annotatedFilename: String = "annotated-\(timestamp).png"

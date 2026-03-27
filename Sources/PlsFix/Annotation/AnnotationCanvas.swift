@@ -1,14 +1,18 @@
 import SwiftUI
+import PlsFixCore
 
 enum AnnotationTool: String, Sendable {
     case pin
     case rect
+    case arrow
+    case freehand
     case none
 }
 
 struct AnnotationCanvas: View {
     @Bindable var store: AnnotationStore
     @Binding var currentTool: AnnotationTool
+    @Binding var defaultComment: String
 
     @State private var dragStart: CGPoint?
     @State private var dragCurrent: CGPoint?
@@ -16,6 +20,9 @@ struct AnnotationCanvas: View {
     @State private var showingCommentField: Bool = false
     @State private var pendingPosition: RelativePosition?
     @State private var pendingBounds: RelativeBounds?
+    @State private var pendingEndPosition: RelativePosition?
+    @State private var pendingPoints: [CGPoint] = []
+    @State private var pendingFreehandRelativePoints: [RelativePosition] = []
 
     var body: some View {
         GeometryReader { geometry in
@@ -35,8 +42,22 @@ struct AnnotationCanvas: View {
                     dragPreview(start: start, current: current)
                 }
 
+                if currentTool == .arrow, let start = dragStart, let current = dragCurrent {
+                    arrowPreview(start: start, end: current)
+                }
+
+                if currentTool == .freehand, !pendingPoints.isEmpty {
+                    freehandPreview(points: pendingPoints)
+                }
+
                 if showingCommentField {
                     commentFieldOverlay(in: size)
+                }
+            }
+            .onChange(of: showingCommentField) { _, newValue in
+                if newValue, !defaultComment.isEmpty {
+                    pendingComment = defaultComment
+                    defaultComment = ""
                 }
             }
         }
@@ -56,6 +77,10 @@ struct AnnotationCanvas: View {
             if let bounds = annotation.bounds {
                 rectView(annotation: annotation, bounds: bounds, color: color, isSelected: isSelected, in: size)
             }
+        case .arrow:
+            arrowView(annotation: annotation, color: color, isSelected: isSelected, in: size)
+        case .freehand:
+            freehandView(annotation: annotation, color: color, isSelected: isSelected, in: size)
         }
     }
 
@@ -100,6 +125,62 @@ struct AnnotationCanvas: View {
             }
     }
 
+    private func arrowView(annotation: AnnotationItem, color: Color, isSelected: Bool, in size: CGSize) -> some View {
+        let startPoint: CGPoint = annotation.position.toAbsolute(in: size)
+        let endPoint: CGPoint = annotation.endPosition?.toAbsolute(in: size) ?? startPoint
+
+        return Canvas { ctx, canvasSize in
+            let strokeWidth: CGFloat = isSelected ? DesignTokens.annotationStrokeWidth * 2 : DesignTokens.annotationStrokeWidth
+
+            var linePath = Path()
+            linePath.move(to: startPoint)
+            linePath.addLine(to: endPoint)
+            ctx.stroke(linePath, with: .color(color), lineWidth: strokeWidth)
+
+            let angle: CGFloat = atan2(endPoint.y - startPoint.y, endPoint.x - startPoint.x)
+            let arrowLength: CGFloat = 12.0
+            let arrowAngle: CGFloat = CGFloat.pi / 6
+            let left = CGPoint(
+                x: endPoint.x - arrowLength * cos(angle - arrowAngle),
+                y: endPoint.y - arrowLength * sin(angle - arrowAngle)
+            )
+            let right = CGPoint(
+                x: endPoint.x - arrowLength * cos(angle + arrowAngle),
+                y: endPoint.y - arrowLength * sin(angle + arrowAngle)
+            )
+            var arrowHead = Path()
+            arrowHead.move(to: endPoint)
+            arrowHead.addLine(to: left)
+            arrowHead.addLine(to: right)
+            arrowHead.closeSubpath()
+            ctx.fill(arrowHead, with: .color(color))
+        }
+        .allowsHitTesting(true)
+        .onTapGesture {
+            store.selectedAnnotation = annotation.id
+        }
+    }
+
+    private func freehandView(annotation: AnnotationItem, color: Color, isSelected: Bool, in size: CGSize) -> some View {
+        let pathPoints: [CGPoint] = (annotation.points ?? []).map { $0.toAbsolute(in: size) }
+
+        return Canvas { ctx, canvasSize in
+            guard pathPoints.count >= 2 else { return }
+            let strokeWidth: CGFloat = isSelected ? DesignTokens.annotationStrokeWidth * 2 : DesignTokens.annotationStrokeWidth
+
+            var path = Path()
+            path.move(to: pathPoints[0])
+            for i in 1..<pathPoints.count {
+                path.addLine(to: pathPoints[i])
+            }
+            ctx.stroke(path, with: .color(color), style: StrokeStyle(lineWidth: strokeWidth, lineCap: .round, lineJoin: .round))
+        }
+        .allowsHitTesting(true)
+        .onTapGesture {
+            store.selectedAnnotation = annotation.id
+        }
+    }
+
     // MARK: - Drag Preview
 
     private func dragPreview(start: CGPoint, current: CGPoint) -> some View {
@@ -110,6 +191,45 @@ struct AnnotationCanvas: View {
             .background(DesignTokens.annotationRed.opacity(0.1))
             .frame(width: rect.width, height: rect.height)
             .position(x: rect.midX, y: rect.midY)
+    }
+
+    private func arrowPreview(start: CGPoint, end: CGPoint) -> some View {
+        Canvas { ctx, _ in
+            var linePath = Path()
+            linePath.move(to: start)
+            linePath.addLine(to: end)
+            ctx.stroke(linePath, with: .color(DesignTokens.annotationRed.opacity(0.7)), lineWidth: DesignTokens.annotationStrokeWidth)
+
+            let angle: CGFloat = atan2(end.y - start.y, end.x - start.x)
+            let arrowLength: CGFloat = 12.0
+            let arrowAngle: CGFloat = CGFloat.pi / 6
+            let left = CGPoint(
+                x: end.x - arrowLength * cos(angle - arrowAngle),
+                y: end.y - arrowLength * sin(angle - arrowAngle)
+            )
+            let right = CGPoint(
+                x: end.x - arrowLength * cos(angle + arrowAngle),
+                y: end.y - arrowLength * sin(angle + arrowAngle)
+            )
+            var head = Path()
+            head.move(to: end)
+            head.addLine(to: left)
+            head.addLine(to: right)
+            head.closeSubpath()
+            ctx.fill(head, with: .color(DesignTokens.annotationRed.opacity(0.7)))
+        }
+    }
+
+    private func freehandPreview(points: [CGPoint]) -> some View {
+        Canvas { ctx, _ in
+            guard points.count >= 2 else { return }
+            var path = Path()
+            path.move(to: points[0])
+            for i in 1..<points.count {
+                path.addLine(to: points[i])
+            }
+            ctx.stroke(path, with: .color(DesignTokens.annotationRed.opacity(0.7)), style: StrokeStyle(lineWidth: DesignTokens.annotationStrokeWidth, lineCap: .round, lineJoin: .round))
+        }
     }
 
     // MARK: - Comment Field
@@ -171,23 +291,59 @@ struct AnnotationCanvas: View {
     private func dragGesture(in size: CGSize) -> some Gesture {
         DragGesture(minimumDistance: 4)
             .onChanged { value in
-                guard currentTool == .rect, !showingCommentField else { return }
-                dragStart = value.startLocation
-                dragCurrent = value.location
+                guard !showingCommentField else { return }
+                switch currentTool {
+                case .rect:
+                    dragStart = value.startLocation
+                    dragCurrent = value.location
+                case .arrow:
+                    dragStart = value.startLocation
+                    dragCurrent = value.location
+                case .freehand:
+                    if pendingPoints.isEmpty {
+                        pendingPoints.append(value.startLocation)
+                    }
+                    pendingPoints.append(value.location)
+                default:
+                    break
+                }
             }
             .onEnded { value in
-                guard currentTool == .rect, !showingCommentField else {
+                guard !showingCommentField else {
                     dragStart = nil
                     dragCurrent = nil
+                    pendingPoints = []
                     return
                 }
-                let rect: CGRect = normalizedRect(from: value.startLocation, to: value.location)
-                let bounds: RelativeBounds = RelativeBounds.fromAbsolute(rect, in: size)
-                pendingBounds = bounds
-                pendingPosition = nil
-                dragStart = nil
-                dragCurrent = nil
-                showingCommentField = true
+                switch currentTool {
+                case .rect:
+                    let rect: CGRect = normalizedRect(from: value.startLocation, to: value.location)
+                    let bounds: RelativeBounds = RelativeBounds.fromAbsolute(rect, in: size)
+                    pendingBounds = bounds
+                    pendingPosition = nil
+                    dragStart = nil
+                    dragCurrent = nil
+                    showingCommentField = true
+                case .arrow:
+                    let startPos: RelativePosition = RelativePosition.fromAbsolute(value.startLocation, in: size)
+                    let endPos: RelativePosition = RelativePosition.fromAbsolute(value.location, in: size)
+                    pendingPosition = startPos
+                    pendingEndPosition = endPos
+                    dragStart = nil
+                    dragCurrent = nil
+                    showingCommentField = true
+                case .freehand:
+                    guard pendingPoints.count >= 2 else {
+                        pendingPoints = []
+                        return
+                    }
+                    pendingFreehandRelativePoints = pendingPoints.map { RelativePosition.fromAbsolute($0, in: size) }
+                    pendingPosition = pendingFreehandRelativePoints.first
+                    showingCommentField = true
+                default:
+                    dragStart = nil
+                    dragCurrent = nil
+                }
             }
     }
 
@@ -197,7 +353,11 @@ struct AnnotationCanvas: View {
         let comment: String = pendingComment.trimmingCharacters(in: .whitespaces)
         guard !comment.isEmpty else { return }
 
-        if let position = pendingPosition {
+        if let endPos = pendingEndPosition, let startPos = pendingPosition {
+            store.addArrow(from: startPos, to: endPos, comment: comment)
+        } else if !pendingFreehandRelativePoints.isEmpty {
+            store.addFreehand(points: pendingFreehandRelativePoints, comment: comment)
+        } else if let position = pendingPosition {
             store.addPin(at: position, comment: comment)
         } else if let bounds = pendingBounds {
             store.addRect(bounds: bounds, comment: comment)
@@ -211,6 +371,9 @@ struct AnnotationCanvas: View {
         showingCommentField = false
         pendingPosition = nil
         pendingBounds = nil
+        pendingEndPosition = nil
+        pendingPoints = []
+        pendingFreehandRelativePoints = []
         dragStart = nil
         dragCurrent = nil
     }
